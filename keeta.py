@@ -3,23 +3,20 @@ import pandas as pd
 from io import BytesIO
 from datetime import datetime
 import uuid
+import altair as alt
 
 # ---------------- PAGE ----------------
-st.set_page_config(page_title="Keeta - Partner Earnings", page_icon="🍕", layout="wide")
+st.set_page_config(page_title="Keeta - Partner Dashboard", page_icon="📊", layout="wide")
 
 # ---------------- HELPERS ----------------
-
 def uid():
     return str(uuid.uuid4())[:8]
 
-# Treat deductions and other as negative automatically
-
 def calc_total(base, deduction, bonus, other):
     try:
-        return float(base or 0) - float(deduction or 0) - float(other or 0) + float(bonus or 0)
+        return float(base or 0) - float(deduction or 0) + float(bonus or 0) - float(other or 0)
     except Exception:
         return 0.0
-
 
 def to_excel(df: pd.DataFrame) -> bytes:
     output = BytesIO()
@@ -43,31 +40,27 @@ if 'partners' not in st.session_state:
 st.markdown("<style>thead th{color: #000 !important;} .stDataFrame table{font-size:14px;}</style>", unsafe_allow_html=True)
 
 # ---------------- HEADER ----------------
-st.title('Keeta — Partner Earnings (Clean)')
-st.markdown('**Quick add a partner** — type new or select existing')
+st.title('Keeta — Partner Earnings & Dashboard')
+st.markdown('**Quick add a partner** — fill the form and press **Add**.')
 
-# ---------------- QUICK ADD FORM ----------------
-existing_partners = st.session_state.partners['Partner Name'].unique().tolist()
+# ---------------- QUICK ADD ----------------
 with st.form('quick_add', clear_on_submit=True):
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        name_input = st.text_input('New Partner Name', placeholder='e.g. John Doe')
-        name_select = st.selectbox('Or select existing', options=[''] + existing_partners, index=0)
-        # use new input if provided, else selected
-        name = name_input.strip() if name_input.strip() else name_select.strip()
-        emirate = st.selectbox('Emirate', options=['Dubai','Abu Dhabi','Sharjah','Ajman','Ras Al Khaimah','Fujairah','Umm Al Quwain'])
+        name = st.text_input('Partner name', placeholder='e.g. John Doe')
+        emirate = st.selectbox('Emirate', options=['Dubai','Abu Dhabi','Sharjah','Ajman','Ras Al Khaimah','Fujairah','Umm Al Quwain'], index=0)
     with c2:
-        base = st.number_input('Base Earning (AED)', min_value=0.0, step=1.0, format='%f')
-        deduction = st.number_input('Deduction (AED)', min_value=0.0, step=1.0, format='%f')
+        base = st.number_input('Base Earning', min_value=0.0, step=1.0, format='%f')
+        deduction = st.number_input('Deduction', min_value=0.0, step=1.0, format='%f')
     with c3:
-        bonus = st.number_input('Bonus (AED)', min_value=0.0, step=1.0, format='%f')
-        other = st.number_input('Other (AED)', min_value=0.0, step=1.0, format='%f')
+        bonus = st.number_input('Bonus', min_value=0.0, step=1.0, format='%f')
+        other = st.number_input('Other', min_value=0.0, step=1.0, format='%f')
     with c4:
         remarks = st.text_input('Remarks')
         submitted = st.form_submit_button('Add partner')
 
     if submitted:
-        if not name:
+        if not name.strip():
             st.error('Partner name required')
         else:
             total = calc_total(base, deduction, bonus, other)
@@ -76,21 +69,21 @@ with st.form('quick_add', clear_on_submit=True):
                 'Date Added': datetime.today().strftime('%Y-%m-%d'),
                 'Partner Name': name.title(),
                 'Emirate': emirate,
-                'Base Earning': round(base,2),
-                'Deduction': round(deduction,2),
-                'Bonus': round(bonus,2),
-                'Other': round(other,2),
-                'Total': round(total,2),
+                'Base Earning': float(round(base,2)),
+                'Deduction': float(round(deduction,2)),
+                'Bonus': float(round(bonus,2)),
+                'Other': float(round(other,2)),
+                'Total': float(round(total,2)),
                 'Remarks': remarks
             }
             st.session_state.partners = pd.concat([st.session_state.partners, pd.DataFrame([new])], ignore_index=True)
-            st.success(f"Added {name.title()} — Total: {new['Total']} AED")
+            st.success(f"Added {name.title()} — Total: {new['Total']}")
 
 st.markdown('---')
 
 # ---------------- BULK UPLOAD ----------------
 st.subheader('Bulk upload — CSV or Excel')
-st.markdown('Upload a file with these columns exactly: **Partner Name, Emirate, Base Earning, Deduction, Bonus, Other, Remarks**.')
+st.markdown('Upload a file with columns: **Partner Name, Emirate, Base Earning, Deduction, Bonus, Other, Remarks**')
 upload = st.file_uploader('Choose CSV or Excel file', type=['csv','xlsx'])
 if upload is not None:
     try:
@@ -118,7 +111,7 @@ if upload is not None:
 
 st.markdown('---')
 
-# ---------------- SIMPLE ACTIONS ----------------
+# ---------------- ACTIONS ----------------
 c1, c2, c3 = st.columns([1,1,1])
 with c1:
     if st.button('Download current as Excel') and not st.session_state.partners.empty:
@@ -128,18 +121,20 @@ with c2:
         st.session_state.partners = st.session_state.partners.iloc[0:0]
         st.success('Cleared all records')
 with c3:
-    if st.button('Recalculate Totals') and not st.session_state.partners.empty:
-        st.session_state.partners['Total'] = st.session_state.partners.apply(lambda r: calc_total(r['Base Earning'], r['Deduction'], r['Bonus'], r['Other']), axis=1)
-        st.success('Recalculated totals')
+    if st.button('Recalculate Totals'):
+        if not st.session_state.partners.empty:
+            st.session_state.partners['Total'] = st.session_state.partners.apply(lambda r: calc_total(r['Base Earning'], r['Deduction'], r['Bonus'], r['Other']), axis=1)
+            st.success('Recalculated totals')
 
 st.markdown('---')
 
-# ---------------- DISPLAY ----------------
+# ---------------- DISPLAY TABLE ----------------
 st.subheader('Partners list')
 if st.session_state.partners.empty:
-    st.info('No partners yet — use Quick add or Bulk upload.')
+    st.info('No partners yet.')
 else:
-    df_display = st.session_state.partners[['Date Added','Partner Name','Emirate','Base Earning','Deduction','Bonus','Other','Total','Remarks']]
+    df_display = st.session_state.partners.copy()
+    df_display = df_display[['Date Added','Partner Name','Emirate','Base Earning','Deduction','Bonus','Other','Total','Remarks']]
     df_display = df_display.sort_values('Date Added', ascending=False).reset_index(drop=True)
     styled = df_display.style.format({
         'Base Earning': 'AED {:,.2f}',
@@ -149,9 +144,49 @@ else:
         'Total': 'AED {:,.2f}'
     }).set_table_styles([
         {'selector': 'th', 'props': [('color', 'black'), ('text-align','center')]},
-        {'selector': 'td', 'props': [('text-align','center')]}
+        {'selector': 'td', 'props': [('text-align','center'), ('color','black')]}
     ])
     st.dataframe(styled, use_container_width=True)
 
 st.markdown('---')
-st.caption('Columns: date | partner name | emirate | base earning | deduction | bonus | other | total | remarks — totals are in AED.')
+
+# ---------------- DASHBOARD ----------------
+st.subheader('Dashboard & Analytics')
+df_dash = st.session_state.partners.copy()
+
+# Partner-wise total
+df_partner_total = df_dash.groupby('Partner Name')[['Base Earning','Deduction','Bonus','Other','Total']].sum().reset_index()
+st.write('**Partner-wise total**')
+st.dataframe(df_partner_total)
+
+# Emirate-wise total
+df_emirate_total = df_dash.groupby('Emirate')[['Base Earning','Deduction','Bonus','Other','Total']].sum().reset_index()
+st.write('**Emirate-wise total**')
+st.dataframe(df_emirate_total)
+
+# Partner & Date-wise total
+df_dash['Date Added'] = pd.to_datetime(df_dash['Date Added'])
+df_partner_date = df_dash.groupby(['Partner Name','Date Added'])[['Base Earning','Deduction','Bonus','Other','Total']].sum().reset_index()
+st.write('**Partner & Date-wise total**')
+st.dataframe(df_partner_date)
+
+# ---------------- CHARTS ----------------
+st.write('**Charts**')
+
+# Total earnings by Partner
+chart1 = alt.Chart(df_partner_total).mark_bar().encode(
+    x='Partner Name', y='Total', tooltip=['Partner Name','Total']
+).properties(title='Total Earnings by Partner')
+st.altair_chart(chart1, use_container_width=True)
+
+# Total earnings by Emirate
+chart2 = alt.Chart(df_emirate_total).mark_bar().encode(
+    x='Emirate', y='Total', tooltip=['Emirate','Total']
+).properties(title='Total Earnings by Emirate')
+st.altair_chart(chart2, use_container_width=True)
+
+# Earnings trend over time
+chart3 = alt.Chart(df_partner_date).mark_line(point=True).encode(
+    x='Date Added', y='Total', color='Partner Name', tooltip=['Partner Name','Date Added','Total']
+).properties(title='Earnings Trend Over Time')
+st.altair_chart(chart3, use_container_width=True)
